@@ -61,6 +61,14 @@ input[type=file].blue-upload::file-selector-button{display:block;margin:0 auto 9
 .rk-pin-core{width:6px;height:6px;background:#fff;border-radius:50%;position:absolute;left:4px;top:4px}
 .rk-customer-label{background:#fff!important;border:1px solid #e53935!important;color:#b42318!important;border-radius:8px!important;padding:4px 7px!important;font-weight:700;white-space:normal!important;max-width:180px;box-shadow:0 2px 7px #0002}
 .rk-customer-label:before{border-top-color:#e53935!important}
+
+/* Same compact MAP RK village labels used by the customer's original map. */
+.leaflet-tooltip.village-label{white-space:normal!important;max-width:125px;text-align:center;font-family:inherit;font-size:9px;font-weight:800;line-height:1.15;letter-spacing:0;color:#111!important;-webkit-text-stroke:.18px #111;text-shadow:-1.4px -1.4px 2px #fff,1.4px -1.4px 2px #fff,-1.4px 1.4px 2px #fff,1.4px 1.4px 2px #fff,0 0 5px #fff;background:transparent!important;border:0!important;border-radius:0!important;padding:0!important;box-shadow:none!important;pointer-events:none}
+.leaflet-tooltip.village-label:before{display:none}
+.village-label.village-village{color:#176b36!important;-webkit-text-stroke:.2px #123d24}
+.village-label.village-neighborhood{color:#6633a5!important;-webkit-text-stroke:.2px #32165c}
+.village-label.village-basti{color:#a64b08!important;-webkit-text-stroke:.2px #5a2805}
+.village-label.village-other{color:#075aa8!important;-webkit-text-stroke:.2px #07345c}
 .rk-map-wrap{position:relative;margin:12px 0}.rk-mini-map{height:245px;width:100%;border-radius:14px;border:1px solid #dbeafe;overflow:hidden;background:#eaf2ff}.rk-map-refresh{position:absolute;right:10px;top:10px;z-index:500;padding:8px 11px;border-radius:10px;font-size:13px;box-shadow:0 2px 8px #0003}.rk-map-note{font-size:12px;color:#64748b;margin:5px 0 0}.slip-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.slip-actions button{flex:1;min-width:120px}.job-items{background:#f8fbff;border:1px solid #e3edfb;border-radius:10px;padding:10px;margin:10px 0}.job-items ul{margin:7px 0 0;padding-left:20px}.ringtone-note{font-size:12px;color:#64748b;line-height:1.55}.new-order-alert{animation:newOrderGlow 1.4s ease-in-out 2}@keyframes newOrderGlow{50%{box-shadow:0 0 0 4px #93c5fd,0 6px 20px #2563eb25}}
 
 .rk-order-toast{position:fixed;top:12px;left:12px;right:12px;z-index:9999;max-width:680px;margin:0 auto;background:#fff;border:2px solid #2563eb;border-left:7px solid #0756d9;border-radius:16px;box-shadow:0 12px 35px #0f172a35;padding:14px 15px;display:flex;gap:12px;align-items:flex-start;animation:rkToastIn .25s ease-out}
@@ -152,7 +160,7 @@ $('loginForm').onsubmit=async e=>{e.preventDefault();if(!sb)return msg('authMsg'
 $('signupForm').onsubmit=async e=>{e.preventDefault();msg('authMsg','আবেদন জমা হচ্ছে...');const email=$('suEmail').value.trim().toLowerCase(),code=$('suCode').value.trim();pendingAvatarFile=$('suAvatar').files?.[0]||null;const {data,error}=await sb.auth.signUp({email,password:$('suPass').value,options:{data:{full_name:$('suName').value.trim(),phone:$('suPhone').value.trim(),address:$('suAddress').value.trim(),invite_code:code}}});if(error)return msg('authMsg',error.message,'error');if(data.session){user=data.user;await enter()}else msg('authMsg','ইমেইল ভেরিফিকেশন করুন। এরপর লগইন করুন। আবেদন Pending থাকবে।','success')};
 async function enter(){show('appView');const {data,error}=await sb.from('delivery_partner_profiles').select('*').eq('user_id',user.id).maybeSingle();if(error){show('authView');msg('authMsg','লগইন হয়েছে, কিন্তু Partner Profile লোড হয়নি: '+error.message,'error');return}profile=data;if(!profile){msg('partnerStatus','প্রোফাইল পাওয়া যায়নি। অ্যাডমিনের সঙ্গে যোগাযোগ করুন','error');return}if(profile.role==='admin'){show('adminView');await loadAdmin();return}show('appView');$('hello').textContent='হ্যালো, '+(profile.full_name||'পার্টনার');$('partnerStatus').textContent='ID: '+(profile.partner_code||'—')+' • '+profile.status;$('pendingBox').classList.toggle('hidden',profile.status==='approved');$('partnerApp').classList.toggle('hidden',profile.status!=='approved');if(profile.status==='approved'){fillProfile();$('drawerName').textContent=profile.full_name||'পার্টনার';setAvatar(profile.avatar_url||'');if(pendingAvatarFile){try{const avatarUrl=await uploadAvatar(pendingAvatarFile);const {error:avErr}=await sb.from('delivery_partner_profiles').update({avatar_url:avatarUrl}).eq('user_id',user.id);if(!avErr){profile.avatar_url=avatarUrl;setAvatar(avatarUrl)}}catch(avErr){console.warn('Avatar upload:',avErr.message)}pendingAvatarFile=null}await loadJobs();if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=setInterval(()=>{if(user&&profile?.status==='approved')loadJobs()},25000);if(jobsRealtimeChannel)sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=sb.channel('partner-jobs-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'delivery_partner_jobs',filter:'partner_id=eq.'+user.id},()=>{if(user&&profile?.status==='approved')loadJobs()}).subscribe()}}
 async function logout(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=null;if(jobsRealtimeChannel){await sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=null}knownOrderIds.clear();ordersInitialized=false;await sb.auth.signOut();show('authView')}
-function showPane(p){['home','jobs','history','profile','help','ringtone'].forEach(x=>$(x+'Pane').classList.toggle('hidden',x!==p));document.querySelectorAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.pane===p));if(p==='ringtone')loadRingtoneSettings()}
+function showPane(p){['home','jobs','history','profile','help','ringtone'].forEach(x=>$(x+'Pane').classList.toggle('hidden',x!==p));document.querySelectorAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.pane===p));if(p==='ringtone')loadRingtoneSettings();setTimeout(()=>{document.querySelectorAll('#'+p+'Pane [data-job-map]').forEach(el=>{const o=rkJobMaps[el.dataset.jobMap];if(o?.map)o.map.invalidateSize({pan:false})})},180)}
 function toggleDrawer(open){$('partnerDrawer').classList.toggle('open',!!open);$('drawerBackdrop').classList.toggle('hidden',!open)}
 function drawerPane(p){showPane(p);toggleDrawer(false)}
 async function uploadAvatar(file){if(!file)return null;if(!file.type.startsWith('image/'))throw new Error('শুধু ছবি ফাইল নির্বাচন করুন');if(file.size>5*1024*1024)throw new Error('ছবির সাইজ ৫ MB-এর মধ্যে রাখুন');const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';const path=user.id+'/avatar.'+ext;const {error}=await sb.storage.from('delivery-partner-avatars').upload(path,file,{upsert:true,contentType:file.type});if(error)throw error;return path}
@@ -222,13 +230,36 @@ async function syncMissingJobItems(rows){
  return rows;
 }
 let rkRenderedJobsSignature='';
-async function loadJobs(){if(!rkValidPoint(rkPartnerGps)){try{const {data:loc}=await sb.from('delivery_partner_locations').select('lat,lng,online').eq('partner_id',user.id).maybeSingle();if(loc?.online&&rkValidPoint({lat:loc.lat,lng:loc.lng}))rkPartnerGps={lat:Number(loc.lat),lng:Number(loc.lng)}}catch(e){console.warn('Saved partner GPS lookup:',e.message)}}const {data,error}=await sb.from('delivery_partner_jobs').select('*').eq('partner_id',user.id).order('created_at',{ascending:false});if(error){$('jobsList').textContent='অর্ডার লোড হয়নি: '+error.message;$('homeActiveOrders').textContent='অর্ডার লোড হয়নি—সংযোগ/অনুমতি পরীক্ষা করুন।';return}jobRows=await syncMissingJobItems(data||[]);
-const signature=JSON.stringify(jobRows.map(j=>[j.id,j.status,j.customer_name,j.customer_phone,j.delivery_address,j.delivery_landmark,j.customer_lat,j.customer_lng,j._store_latitude,j._store_longitude,j.order_total,j.items]));
-const shouldRenderJobs=signature!==rkRenderedJobsSignature;
-const incoming=jobRows.filter(x=>x.status==='assigned'&&!knownOrderIds.has(String(x.id)));if(ordersInitialized&&incoming.length){showOrderToast(incoming[0]);$('jobsPane').querySelector('.card')?.classList.add('new-order-alert');playOrderRingtone();setTimeout(()=>$('jobsPane').querySelector('.card')?.classList.remove('new-order-alert'),3000)}knownOrderIds=new Set(jobRows.map(x=>String(x.id)));ordersInitialized=true;const active=jobRows.filter(x=>!['delivered','cancelled'].includes(x.status));$('activeCount').textContent=active.length;$('homeActiveOrders').innerHTML=active.length?active.map(jobCard).join(''):'<div class="muted" style="padding:12px 0">এখন কোনো চলমান অর্ডার নেই। নতুন অর্ডার এলে এখানে অটোমেটিক দেখা যাবে।</div>'; $('todayCount').textContent=jobRows.filter(x=>x.status==='delivered'&&new Date(x.updated_at).toDateString()===new Date().toDateString()).length;$('todayEarn').textContent=money(jobRows.filter(x=>x.status==='delivered').reduce((s,x)=>s+Number(x.delivery_fee||0),0));$('cashDue').textContent=money(jobRows.filter(x=>x.status==='delivered'&&x.payment_mode==='cash'&&!x.cash_settled).reduce((s,x)=>s+Number(x.order_total||0),0));if(shouldRenderJobs){Object.values(rkJobMaps).forEach(o=>{try{o.map?.remove()}catch(e){}});rkJobMaps={};$('jobsList').innerHTML=active.length?active.map(jobCard).join(''):'এখন কোনো চলমান অর্ডার নেই।';rkRenderedJobsSignature=signature;setTimeout(initPartnerJobMaps,180)}const done=jobRows.filter(x=>x.status==='delivered');$('historyList').innerHTML=done.length?done.map(x=>`<div class="order"><b>${esc(x.order_number)}</b><div>${esc(x.customer_name||'Customer')} • ${money(x.delivery_fee)}</div><small>${new Date(x.updated_at).toLocaleString('bn-IN')}</small><div class="slip-actions"><button onclick="printJobSlip('${x.id}')">স্লিপ প্রিন্ট</button><button class="secondary" onclick="shareJobSlip('${x.id}')">WhatsApp-এ শেয়ার</button></div></div>`).join(''):'এখনও ডেলিভারি সম্পন্ন হয়নি।'}
+async function loadJobs(){
+ if(!rkValidPoint(rkPartnerGps)){try{const {data:loc}=await sb.from('delivery_partner_locations').select('lat,lng,online').eq('partner_id',user.id).maybeSingle();if(loc?.online&&rkValidPoint({lat:loc.lat,lng:loc.lng}))rkPartnerGps={lat:Number(loc.lat),lng:Number(loc.lng)}}catch(e){console.warn('Saved partner GPS lookup:',e.message)}}
+ const {data,error}=await sb.from('delivery_partner_jobs').select('*').eq('partner_id',user.id).order('created_at',{ascending:false});
+ if(error){$('jobsList').textContent='অর্ডার লোড হয়নি: '+error.message;$('homeActiveOrders').textContent='অর্ডার লোড হয়নি—সংযোগ/অনুমতি পরীক্ষা করুন।';return}
+ jobRows=await syncMissingJobItems(data||[]);
+ const signature=JSON.stringify(jobRows.map(j=>[j.id,j.status,j.customer_name,j.customer_phone,j.delivery_address,j.delivery_landmark,j.customer_lat,j.customer_lng,j._store_latitude,j._store_longitude,j.order_total,j.items]));
+ const shouldRenderJobs=signature!==rkRenderedJobsSignature;
+ const incoming=jobRows.filter(x=>x.status==='assigned'&&!knownOrderIds.has(String(x.id)));
+ if(ordersInitialized&&incoming.length){showOrderToast(incoming[0]);$('jobsPane').querySelector('.card')?.classList.add('new-order-alert');playOrderRingtone();setTimeout(()=>$('jobsPane').querySelector('.card')?.classList.remove('new-order-alert'),3000)}
+ knownOrderIds=new Set(jobRows.map(x=>String(x.id)));ordersInitialized=true;
+ const active=jobRows.filter(x=>!['delivered','cancelled'].includes(x.status));
+ $('activeCount').textContent=active.length;
+ $('todayCount').textContent=jobRows.filter(x=>x.status==='delivered'&&new Date(x.updated_at).toDateString()===new Date().toDateString()).length;
+ $('todayEarn').textContent=money(jobRows.filter(x=>x.status==='delivered').reduce((s,x)=>s+Number(x.delivery_fee||0),0));
+ $('cashDue').textContent=money(jobRows.filter(x=>x.status==='delivered'&&x.payment_mode==='cash'&&!x.cash_settled).reduce((s,x)=>s+Number(x.order_total||0),0));
+ // IMPORTANT: Do not replace either map container during the 25-second data poll.
+ // Rebuilding innerHTML detaches Leaflet's map and leaves a blank blue box.
+ if(shouldRenderJobs){
+  Object.values(rkJobMaps).forEach(o=>{try{o.map?.remove()}catch(e){}});rkJobMaps={};
+  $('homeActiveOrders').innerHTML=active.length?active.map(x=>jobCard(x,'home')).join(''):'<div class="muted" style="padding:12px 0">এখন কোনো চলমান অর্ডার নেই। নতুন অর্ডার এলে এখানে অটোমেটিক দেখা যাবে।</div>';
+  $('jobsList').innerHTML=active.length?active.map(x=>jobCard(x,'jobs')).join(''):'এখন কোনো চলমান অর্ডার নেই।';
+  rkRenderedJobsSignature=signature;
+  setTimeout(initPartnerJobMaps,220);
+ }
+ const done=jobRows.filter(x=>x.status==='delivered');
+ $('historyList').innerHTML=done.length?done.map(x=>`<div class="order"><b>${esc(x.order_number)}</b><div>${esc(x.customer_name||'Customer')} • ${money(x.delivery_fee)}</div><small>${new Date(x.updated_at).toLocaleString('bn-IN')}</small><div class="slip-actions"><button onclick="printJobSlip('${x.id}')">স্লিপ প্রিন্ট</button><button class="secondary" onclick="shareJobSlip('${x.id}')">WhatsApp-এ শেয়ার</button></div></div>`).join(''):'এখনও ডেলিভারি সম্পন্ন হয়নি।';
+}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function jobItemsMarkup(x){const items=slipItems(x);if(!items.length)return '<div class="job-items muted">খাবারের তালিকা অর্ডার রেকর্ড থেকে পাওয়া যায়নি। অর্ডারটি Sync করুন অথবা Admin-কে জানান।</div>';return `<div class="job-items"><b>অর্ডারের খাবার</b><ul>${items.map(i=>`<li>${esc(i.title)} × ${i.quantity} — ${money(i.price*i.quantity)}</li>`).join('')}</ul></div>`}
-function jobCard(x){
+function jobCard(x,slot='jobs'){
  let actions='';
  if(x.status==='assigned')actions=`<button onclick="jobAction('${x.id}','accepted')">অর্ডার গ্রহণ</button>`;
  if(x.status==='accepted')actions=`<button onclick="jobAction('${x.id}','picked_up')">খাবার সংগ্রহ করেছি</button>`;
@@ -243,99 +274,64 @@ function jobCard(x){
  <p class="rk-address"><b>📍 সম্পূর্ণ ঠিকানা:</b><br>${esc(x.delivery_address||'ঠিকানা নেই')}</p>
  ${landmark?`<p class="rk-landmark"><b>🗺️ Landmark:</b> ${esc(landmark)}</p>`:''}
  <div class="rk-contact-row"><a class="rk-call-btn" href="tel:${esc(phone)}" aria-label="কাস্টমারকে কল করুন" title="কাস্টমারকে কল করুন"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2a16 16 0 0 0 6 6l2-3 5 2v4c0 1-1 2-2 2C10 21 3 14 3 5c0-1 1-2 2-2z"/></svg><span>কল করুন</span></a><button type="button" class="secondary" onclick="searchAreaInGoogle('${x.id}')">🗺️ গ্রামের / এলাকার নাম Google Maps-এ সার্চ</button></div>
- <div class="rk-map-wrap"><button type="button" class="rk-map-refresh" title="ম্যাপের অবস্থান পুনরায় সাজান" onclick="refreshPartnerMap('${x.id}')">↻</button><div id="rk-map-${esc(x.id)}" class="rk-mini-map" data-job-map="${esc(x.id)}"></div></div>
+ <div class="rk-map-wrap"><button type="button" class="rk-map-refresh" title="ম্যাপের অবস্থান পুনরায় সাজান" onclick="refreshPartnerMap('${slot}-${x.id}')">↻</button><div id="rk-map-${slot}-${esc(x.id)}" class="rk-mini-map" data-job-map="${slot}-${esc(x.id)}" data-job-id="${esc(x.id)}"></div></div>
  <small class="rk-map-note">🔵 পার্টনার • 🟠 দোকান • 🔴 কাস্টমার</small><small class="muted" style="display:block;margin-top:8px">${shopGps?'দোকানের GPS পাওয়া গেছে':'দোকানের GPS পাওয়া যায়নি'} • ${gps?'কাস্টমারের GPS পাওয়া গেছে':'কাস্টমারের GPS পাওয়া যায়নি'}</small>
  ${assigned?`<div class="row topspace"><button class="wide" onclick="jobAction('${x.id}','accepted')">অর্ডার গ্রহণ করুন</button></div>`:`<div class="row topspace">${actions}</div>`}
  </div>${jobItemsMarkup(x)}<div class="row between"><b>মোট: ${money(x.order_total)}</b><span class="muted">${esc(x.payment_mode||'')}</span></div><div class="row between"><b>ডেলিভারি চার্জ: ${money(x.delivery_fee)}</b></div></div>`;
 }
 
-// Leaflet/OpenStreetMap: pickup route after acceptance, customer route after pickup.
-let rkPartnerGps=null,rkPartnerWatch=null,rkJobMaps={};
+// Original RK MAP RK map: OSM street tiles + the same MAP RK village labels.
+// The map is initialized once per visible card; polling never replaces its DOM.
+let rkPartnerGps=null,rkPartnerWatch=null,rkJobMaps={},rkMapVillageRowsPromise=null;
+const RK_MAP_RK_URL='https://rswqrljemdeasievydfv.supabase.co';
+const RK_MAP_RK_PUBLIC_KEY='sb_publishable_vbbl4wjAcXa66yFNvjofqw_JP-cL79k';
 function rkPinIcon(color){return L.divIcon({className:'rk-pin-host',html:`<div class="rk-pin rk-pin-${color}"><span class="rk-pin-core"></span></div>`,iconSize:[20,20],iconAnchor:[10,20],popupAnchor:[0,-20]})}
 function rkMapTarget(job){
  if(job.status==='accepted')return rkValidPoint({lat:job._store_latitude,lng:job._store_longitude})?{lat:Number(job._store_latitude),lng:Number(job._store_longitude),kind:'shop'}:null;
  if(job.status==='picked_up')return rkValidPoint({lat:job.customer_lat,lng:job.customer_lng})?{lat:Number(job.customer_lat),lng:Number(job.customer_lng),kind:'customer'}:null;
  return null;
 }
-function rkMapPoints(job){
- const pts=[],target=rkMapTarget(job);
- if(target&&rkValidPoint(rkPartnerGps))return [[rkPartnerGps.lat,rkPartnerGps.lng],[target.lat,target.lng]];
- if(rkValidPoint(rkPartnerGps))pts.push([rkPartnerGps.lat,rkPartnerGps.lng]);
- if(rkValidPoint({lat:job._store_latitude,lng:job._store_longitude}))pts.push([Number(job._store_latitude),Number(job._store_longitude)]);
- if(rkValidPoint({lat:job.customer_lat,lng:job.customer_lng}))pts.push([Number(job.customer_lat),Number(job.customer_lng)]);
- return pts;
-}
+function rkMapPoints(job){const pts=[],target=rkMapTarget(job);if(target&&rkValidPoint(rkPartnerGps))return [[rkPartnerGps.lat,rkPartnerGps.lng],[target.lat,target.lng]];if(rkValidPoint(rkPartnerGps))pts.push([rkPartnerGps.lat,rkPartnerGps.lng]);if(rkValidPoint({lat:job._store_latitude,lng:job._store_longitude}))pts.push([Number(job._store_latitude),Number(job._store_longitude)]);if(rkValidPoint({lat:job.customer_lat,lng:job.customer_lng}))pts.push([Number(job.customer_lat),Number(job.customer_lng)]);return pts}
 function distanceKm(a,b){const R=6371,rad=v=>v*Math.PI/180,dLat=rad(b.lat-a.lat),dLng=rad(b.lng-a.lng),x=Math.sin(dLat/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLng/2)**2;return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))}
-function rkUpdateRoute(id,job,force=false){
- const o=rkJobMaps[id];if(!o||!o.map)return;
- const target=rkMapTarget(job);
- if(!target||!rkValidPoint(rkPartnerGps)){
-  if(o.routeLine){o.map.removeLayer(o.routeLine);o.routeLine=null}
-  o.routeKey='';return;
- }
- const from={lat:Number(rkPartnerGps.lat),lng:Number(rkPartnerGps.lng)};
- const moved=!o.lastRouteOrigin||distanceKm(o.lastRouteOrigin,from)>.12;
- const key=job.status+'|'+target.kind;
- if(!force&&!moved&&o.routeKey===key)return;
- if(o.routeBusy)return;
- o.routeBusy=true;o.routeKey=key;o.lastRouteOrigin=from;
+function rkEscMap(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+async function rkGetVillageRows(){
+ if(!rkMapVillageRowsPromise)rkMapVillageRowsPromise=(async()=>{const params=new URLSearchParams({select:'village_name,latitude,longitude,locality_type',block_id:'eq.11',latitude:'not.is.null',longitude:'not.is.null',order:'village_name.asc',limit:'500'});const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(RK_MAP_RK_URL+'/rest/v1/villages?'+params.toString(),{headers:{apikey:RK_MAP_RK_PUBLIC_KEY,Accept:'application/json'},signal:controller.signal});if(!r.ok)throw Error('MAP RK Supabase HTTP '+r.status);const rows=await r.json();if(!Array.isArray(rows))throw Error('MAP RK response invalid');return rows.filter(v=>v?.village_name&&rkValidPoint({lat:v.latitude,lng:v.longitude}));}finally{clearTimeout(timer)}})().catch(err=>{rkMapVillageRowsPromise=null;console.warn('MAP RK village names could not load:',err);return []});
+ return rkMapVillageRowsPromise;
+}
+async function rkAddVillageLabels(mapObj){
+ const rows=await rkGetVillageRows();if(!mapObj?.map||mapObj.map._removed)return;
+ const layer=L.layerGroup();mapObj.villageLayer=layer;
+ rows.forEach(v=>{const lat=Number(v.latitude),lng=Number(v.longitude),name=String(v.village_name),raw=String(v.locality_type||'village').toLowerCase(),type=['village','neighborhood','basti'].includes(raw)?raw:'other';const marker=L.circleMarker([lat,lng],{radius:2,weight:0,opacity:0,fillOpacity:0,interactive:true});marker.options._rkLabelLength=name.length;marker.bindTooltip(rkEscMap(name),{permanent:true,direction:'center',className:'village-label village-'+type,opacity:1});marker.bindPopup('<b>'+rkEscMap(name)+'</b><br><small>MAP RK · লাভপুর</small>');marker.addTo(layer)});
+ const update=()=>{if(!mapObj.map||mapObj.map._removed)return;const z=mapObj.map.getZoom();if(z>=13){if(!mapObj.map.hasLayer(layer))layer.addTo(mapObj.map);layer.eachLayer(m=>{const t=m.getTooltip(),el=t?.getElement();if(!t)return;t.setOpacity(z>=16?1:(z>=15?.92:.82));if(el){const n=m.options._rkLabelLength||0;el.style.fontSize=z>=16?(n>24?'8px':n>15?'9px':'10px'):(n>24?'7.5px':n>15?'8.5px':'9px');el.style.maxWidth=z>=16?'155px':'125px'}})}else if(mapObj.map.hasLayer(layer))mapObj.map.removeLayer(layer)};
+ mapObj.updateVillageLabels=update;mapObj.map.on('zoomend',update);update();
+}
+function rkUpdateRoute(key,job,force=false){
+ const o=rkJobMaps[key];if(!o?.map)return;const target=rkMapTarget(job);
+ if(!target||!rkValidPoint(rkPartnerGps)){if(o.routeLine){o.map.removeLayer(o.routeLine);o.routeLine=null}o.routeKey='';return}
+ const from={lat:Number(rkPartnerGps.lat),lng:Number(rkPartnerGps.lng)},moved=!o.lastRouteOrigin||distanceKm(o.lastRouteOrigin,from)>.12,routeKey=job.status+'|'+target.kind;
+ if(!force&&!moved&&o.routeKey===routeKey)return;if(o.routeBusy)return;o.routeBusy=true;o.routeKey=routeKey;o.lastRouteOrigin=from;
  const coords=`${from.lng},${from.lat};${target.lng},${target.lat}`;
- fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`,{headers:{'Accept':'application/json'}})
-  .then(r=>{if(!r.ok)throw new Error('Route service unavailable');return r.json()})
-  .then(data=>{
-   if(!data||data.code!=='Ok'||!data.routes?.[0]?.geometry?.coordinates?.length)throw new Error('No route');
-   const latlngs=data.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);
-   if(o.routeLine)o.routeLine.setLatLngs(latlngs);else o.routeLine=L.polyline(latlngs,{color:'#1769e0',weight:5,opacity:.82,lineJoin:'round'}).addTo(o.map);
-   o.routeLine.bringToBack();
-  }).catch(err=>{console.warn('OSRM route:',err.message);if(o.routeLine){o.map.removeLayer(o.routeLine);o.routeLine=null}})
-  .finally(()=>{o.routeBusy=false});
+ fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`,{headers:{Accept:'application/json'}}).then(r=>{if(!r.ok)throw Error('Route service unavailable');return r.json()}).then(data=>{if(!data||data.code!=='Ok'||!data.routes?.[0]?.geometry?.coordinates?.length)throw Error('No route');const line=data.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);if(o.routeLine)o.routeLine.setLatLngs(line);else o.routeLine=L.polyline(line,{color:'#1769e0',weight:5,opacity:.82,lineJoin:'round'}).addTo(o.map);o.routeLine.bringToBack()}).catch(err=>console.warn('Road route unavailable; MAP RK base map remains visible:',err.message)).finally(()=>{o.routeBusy=false});
+}
+function updatePartnerMap(key,job,fit=true){
+ const o=rkJobMaps[key];if(!o?.map)return;const map=o.map,c={lat:Number(job.customer_lat),lng:Number(job.customer_lng)},shop={lat:Number(job._store_latitude),lng:Number(job._store_longitude)};
+ const address=[job.customer_area||job.village||job.locality||job.city||job.district,job.delivery_address||job.address,job.delivery_landmark||job.landmark].filter(Boolean).join(', ')||'কাস্টমার ঠিকানা';
+ if(rkValidPoint(c)){if(o.customerMarker)o.customerMarker.setLatLng([c.lat,c.lng]);else o.customerMarker=L.marker([c.lat,c.lng],{icon:rkPinIcon('red'),zIndexOffset:1000}).addTo(map);o.customerMarker.bindPopup('<b>কাস্টমার</b><br>'+rkEscMap(address)).bindTooltip(address,{permanent:true,direction:'top',className:'rk-customer-label'})}else if(o.customerMarker){map.removeLayer(o.customerMarker);o.customerMarker=null}
+ if(rkValidPoint(shop)){if(o.shopMarker)o.shopMarker.setLatLng([shop.lat,shop.lng]);else o.shopMarker=L.marker([shop.lat,shop.lng],{icon:rkPinIcon('orange'),zIndexOffset:800}).addTo(map);o.shopMarker.bindPopup('<b>দোকান: '+rkEscMap(job._store_name||'দোকান')+'</b><br>'+rkEscMap(job._store_address||''))}else if(o.shopMarker){map.removeLayer(o.shopMarker);o.shopMarker=null}
+ if(rkValidPoint(rkPartnerGps)){if(o.partnerMarker)o.partnerMarker.setLatLng([rkPartnerGps.lat,rkPartnerGps.lng]);else o.partnerMarker=L.marker([rkPartnerGps.lat,rkPartnerGps.lng],{icon:rkPinIcon('blue'),zIndexOffset:1200}).addTo(map);o.partnerMarker.bindPopup('পার্টনারের লাইভ লোকেশন')}
+ rkUpdateRoute(key,job,false);if(fit){const pts=rkMapPoints(job);if(pts.length)map.fitBounds(L.latLngBounds(pts).pad(.22),{maxZoom:15})}
 }
 function initPartnerJobMaps(){
  if(typeof L==='undefined')return;
- document.querySelectorAll('[data-job-map]').forEach(el=>{
-  const id=el.dataset.jobMap,job=(jobRows||[]).find(j=>String(j.id)===String(id));if(!job)return;
-  let obj=rkJobMaps[id];
-  if(obj&&obj.map){updatePartnerMap(id,job,false);setTimeout(()=>obj.map.invalidateSize(),80);return}
-  const map=L.map(el,{zoomControl:true,scrollWheelZoom:false}).setView([23.5,87.3],10);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
-  obj=rkJobMaps[id]={map,customerMarker:null,partnerMarker:null,shopMarker:null,routeLine:null,routeBusy:false,routeKey:'',lastRouteOrigin:null};
-  updatePartnerMap(id,job,true);setTimeout(()=>map.invalidateSize(),150);
+ document.querySelectorAll('[data-job-map]').forEach(el=>{const key=el.dataset.jobMap,id=el.dataset.jobId,job=(jobRows||[]).find(j=>String(j.id)===String(id));if(!job)return;let o=rkJobMaps[key];if(o?.map){updatePartnerMap(key,job,false);setTimeout(()=>o.map.invalidateSize({pan:false}),80);return}
+  const map=L.map(el,{zoomControl:true,scrollWheelZoom:false,preferCanvas:true}).setView([23.8137,87.8078],12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,keepBuffer:4,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+  o=rkJobMaps[key]={map,jobId:String(id),customerMarker:null,partnerMarker:null,shopMarker:null,routeLine:null,routeBusy:false,routeKey:'',lastRouteOrigin:null,villageLayer:null};
+  updatePartnerMap(key,job,true);rkAddVillageLabels(o);setTimeout(()=>map.invalidateSize({pan:false}),220);
  });
 }
-function updatePartnerMap(id,job,fit=true){
- const o=rkJobMaps[id];if(!o||!o.map)return;const map=o.map;
- const c={lat:Number(job.customer_lat),lng:Number(job.customer_lng)};
- const shop={lat:Number(job._store_latitude),lng:Number(job._store_longitude)};
- const address=[job.customer_area||job.village||job.locality||job.city||job.district,job.delivery_address||job.address,job.delivery_landmark||job.landmark].filter(Boolean).join(', ')||'কাস্টমার ঠিকানা';
- if(rkValidPoint(c)){
-  if(o.customerMarker)o.customerMarker.setLatLng([c.lat,c.lng]);
-  else o.customerMarker=L.marker([c.lat,c.lng],{icon:rkPinIcon('red'),zIndexOffset:1000}).addTo(map);
-  o.customerMarker.bindPopup('<b>কাস্টমার</b><br>'+esc(address)).bindTooltip(address,{permanent:true,direction:'top',className:'rk-customer-label'});
- }else if(o.customerMarker){map.removeLayer(o.customerMarker);o.customerMarker=null}
- if(rkValidPoint(shop)){
-  if(o.shopMarker)o.shopMarker.setLatLng([shop.lat,shop.lng]);
-  else o.shopMarker=L.marker([shop.lat,shop.lng],{icon:rkPinIcon('orange'),zIndexOffset:800}).addTo(map);
-  o.shopMarker.bindPopup('<b>দোকান: '+esc(job._store_name||'দোকান')+'</b><br>'+esc(job._store_address||''));
- }else if(o.shopMarker){map.removeLayer(o.shopMarker);o.shopMarker=null}
- if(rkValidPoint(rkPartnerGps)){
-  if(o.partnerMarker)o.partnerMarker.setLatLng([rkPartnerGps.lat,rkPartnerGps.lng]);
-  else o.partnerMarker=L.marker([rkPartnerGps.lat,rkPartnerGps.lng],{icon:rkPinIcon('blue'),zIndexOffset:1200}).addTo(map);
-  o.partnerMarker.bindPopup('পার্টনারের লাইভ লোকেশন');
- }
- rkUpdateRoute(id,job,false);
- // GPS movement never changes map zoom; fit only at first display or manual refresh.
- if(fit){const pts=rkMapPoints(job);if(pts.length)map.fitBounds(L.latLngBounds(pts).pad(.22),{maxZoom:15});}
-}
-window.refreshPartnerMap=function(id){const job=(jobRows||[]).find(j=>String(j.id)===String(id));if(!job)return;const o=rkJobMaps[id];if(!o||!o.map){initPartnerJobMaps();return}updatePartnerMap(id,job,true);rkUpdateRoute(id,job,true);o.map.invalidateSize();};
-function updatePartnerMapsFromGps(){
- if(!rkValidPoint(rkPartnerGps))return;
- Object.entries(rkJobMaps).forEach(([id,o])=>{
-  if(!o.map)return;
-  if(o.partnerMarker)o.partnerMarker.setLatLng([rkPartnerGps.lat,rkPartnerGps.lng]);
-  else o.partnerMarker=L.marker([rkPartnerGps.lat,rkPartnerGps.lng],{icon:rkPinIcon('blue'),zIndexOffset:1200}).addTo(o.map).bindPopup('পার্টনারের লাইভ লোকেশন');
-  const job=(jobRows||[]).find(j=>String(j.id)===String(id));if(job)rkUpdateRoute(id,job,false);
- });
-}
+window.refreshPartnerMap=function(key){const o=rkJobMaps[key],job=(jobRows||[]).find(j=>String(j.id)===String(o?.jobId||''));if(!job){initPartnerJobMaps();return}updatePartnerMap(key,job,true);rkUpdateRoute(key,job,true);o.map.invalidateSize({pan:false})};
+function updatePartnerMapsFromGps(){if(!rkValidPoint(rkPartnerGps))return;Object.entries(rkJobMaps).forEach(([key,o])=>{if(!o.map)return;if(o.partnerMarker)o.partnerMarker.setLatLng([rkPartnerGps.lat,rkPartnerGps.lng]);else o.partnerMarker=L.marker([rkPartnerGps.lat,rkPartnerGps.lng],{icon:rkPinIcon('blue'),zIndexOffset:1200}).addTo(o.map).bindPopup('পার্টনারের লাইভ লোকেশন');const job=(jobRows||[]).find(j=>String(j.id)===String(o.jobId));if(job)rkUpdateRoute(key,job,false)})}
 function slipDate(x){return new Date(x.created_at||x.updated_at||Date.now()).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})}
 function normalizeOrderItems(raw){
  if(typeof raw==='string'){try{raw=JSON.parse(raw)}catch(e){return []}}
