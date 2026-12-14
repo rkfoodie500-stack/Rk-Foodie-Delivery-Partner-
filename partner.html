@@ -216,8 +216,20 @@ async function syncMissingJobItems(rows){
    if(job.customer_lng==null&&order.customer_lng!=null)patch.customer_lng=order.customer_lng;
    if(!job.payment_mode&&(order.payment_method||order.payment_mode))patch.payment_mode=order.payment_method||order.payment_mode;
    if(!Number(job.order_total)&&(order.total||order.total_amount))patch.order_total=order.total||order.total_amount;
-   // Always prefer the location-based fee already calculated and saved by the customer website.
-   if(order.delivery_fee!==null&&order.delivery_fee!==undefined&&Number.isFinite(Number(order.delivery_fee))&&Number(job.delivery_fee)!==Number(order.delivery_fee))patch.delivery_fee=Number(order.delivery_fee);
+   // Resolve the same location-based fee used by RK Foodie checkout.
+   // Distance is authoritative when available: ₹25 for up to 2 km, then ₹8 per started km.
+   const rawDistance=order.distance_km??order.delivery_distance_km??order.distance;
+   const distance=Number(rawDistance);
+   let resolvedFee=null;
+   if(rawDistance!==null&&rawDistance!==undefined&&rawDistance!==''&&Number.isFinite(distance)&&distance>=0){
+    resolvedFee=distance<=2?25:25+(Math.ceil(distance-2)*8);
+   }else if(order.delivery_fee!==null&&order.delivery_fee!==undefined&&Number.isFinite(Number(order.delivery_fee))){
+    resolvedFee=Number(order.delivery_fee);
+   }
+   if(resolvedFee!==null){
+    job._delivery_fee=resolvedFee; // UI/slip use this even if the job-row update is blocked by RLS.
+    if(Number(job.delivery_fee)!==resolvedFee)patch.delivery_fee=resolvedFee;
+   }
    if(Object.keys(patch).length){
     const {error:updateError}=await sb.from('delivery_partner_jobs').update(patch).eq('id',job.id).eq('partner_id',user.id);
     if(!updateError)Object.assign(job,patch);
@@ -237,7 +249,7 @@ async function loadJobs(){
  const {data,error}=await sb.from('delivery_partner_jobs').select('*').eq('partner_id',user.id).order('created_at',{ascending:false});
  if(error){$('jobsList').textContent='অর্ডার লোড হয়নি: '+error.message;$('homeActiveOrders').textContent='অর্ডার লোড হয়নি—সংযোগ/অনুমতি পরীক্ষা করুন।';return}
  jobRows=await syncMissingJobItems(data||[]);
- const signature=JSON.stringify(jobRows.map(j=>[j.id,j.status,j.customer_name,j.customer_phone,j.delivery_address,j.delivery_landmark,j.customer_lat,j.customer_lng,j._store_latitude,j._store_longitude,j.order_total,j.items]));
+ const signature=JSON.stringify(jobRows.map(j=>[j.id,j.status,j.customer_name,j.customer_phone,j.delivery_address,j.delivery_landmark,j.customer_lat,j.customer_lng,j._store_latitude,j._store_longitude,j.order_total,j._delivery_fee,j.items]));
  const shouldRenderJobs=signature!==rkRenderedJobsSignature;
  const incoming=jobRows.filter(x=>x.status==='assigned'&&!knownOrderIds.has(String(x.id)));
  if(ordersInitialized&&incoming.length){showOrderToast(incoming[0]);$('jobsPane').querySelector('.card')?.classList.add('new-order-alert');playOrderRingtone();setTimeout(()=>$('jobsPane').querySelector('.card')?.classList.remove('new-order-alert'),3000)}
@@ -260,7 +272,7 @@ async function loadJobs(){
  $('historyList').innerHTML=done.length?done.map(x=>`<div class="order"><b>${esc(x.order_number)}</b><div>${esc(x.customer_name||'Customer')} • ${money(jobDeliveryFee(x))}</div><small>${new Date(x.updated_at).toLocaleString('bn-IN')}</small><div class="slip-actions"><button onclick="printJobSlip('${x.id}')">স্লিপ প্রিন্ট</button><button class="secondary" onclick="shareJobSlip('${x.id}')">WhatsApp-এ শেয়ার</button></div></div>`).join(''):'এখনও ডেলিভারি সম্পন্ন হয়নি।';
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function jobDeliveryFee(x){const n=Number(x?.delivery_fee);return x?.delivery_fee!==null&&x?.delivery_fee!==undefined&&Number.isFinite(n)&&n>=0?n:25}
+function jobDeliveryFee(x){const source=x?._delivery_fee??x?.delivery_fee;const n=Number(source);return source!==null&&source!==undefined&&Number.isFinite(n)&&n>=0?n:25}
 function jobItemsMarkup(x){const items=slipItems(x);if(!items.length)return '<div class="job-items muted">খাবারের তালিকা অর্ডার রেকর্ড থেকে পাওয়া যায়নি। অর্ডারটি Sync করুন অথবা Admin-কে জানান।</div>';return `<div class="job-items"><b>অর্ডারের খাবার</b><ul>${items.map(i=>`<li>${esc(i.title)} × ${i.quantity} — ${money(i.price*i.quantity)}</li>`).join('')}</ul></div>`}
 function jobCard(x,slot='jobs'){
  let actions='';
