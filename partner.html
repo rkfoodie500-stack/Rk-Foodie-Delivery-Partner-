@@ -198,7 +198,7 @@ function showOrderToast(job){
 function dismissOrderToast(){$('rkOrderToast')?.classList.add('hidden')}
 async function syncMissingJobItems(rows){
  // দোকানের GPS orders টেবিল থেকেই নেওয়া হচ্ছে; delivery_partner_jobs-এ নতুন column লাগবে না।
- for(const job of (rows||[]).filter(j=>j.order_number&&(!['delivered','cancelled'].includes(j.status)||!slipItems(j).length))){
+ for(const job of (rows||[]).filter(j=>j.order_number&&(!['delivered','cancelled'].includes(j.status)||!slipItems(j).length||Number(j.delivery_fee)===25||j.delivery_fee==null))){
   try{
    const {data:order,error}=await sb.from('orders').select('*').eq('order_number',job.order_number).maybeSingle();
    if(error||!order)continue;
@@ -216,6 +216,8 @@ async function syncMissingJobItems(rows){
    if(job.customer_lng==null&&order.customer_lng!=null)patch.customer_lng=order.customer_lng;
    if(!job.payment_mode&&(order.payment_method||order.payment_mode))patch.payment_mode=order.payment_method||order.payment_mode;
    if(!Number(job.order_total)&&(order.total||order.total_amount))patch.order_total=order.total||order.total_amount;
+   // Always prefer the location-based fee already calculated and saved by the customer website.
+   if(order.delivery_fee!==null&&order.delivery_fee!==undefined&&Number.isFinite(Number(order.delivery_fee))&&Number(job.delivery_fee)!==Number(order.delivery_fee))patch.delivery_fee=Number(order.delivery_fee);
    if(Object.keys(patch).length){
     const {error:updateError}=await sb.from('delivery_partner_jobs').update(patch).eq('id',job.id).eq('partner_id',user.id);
     if(!updateError)Object.assign(job,patch);
@@ -243,7 +245,7 @@ async function loadJobs(){
  const active=jobRows.filter(x=>!['delivered','cancelled'].includes(x.status));
  $('activeCount').textContent=active.length;
  $('todayCount').textContent=jobRows.filter(x=>x.status==='delivered'&&new Date(x.updated_at).toDateString()===new Date().toDateString()).length;
- $('todayEarn').textContent=money(jobRows.filter(x=>x.status==='delivered').reduce((s,x)=>s+Number(x.delivery_fee||0),0));
+ $('todayEarn').textContent=money(jobRows.filter(x=>x.status==='delivered').reduce((s,x)=>s+jobDeliveryFee(x),0));
  $('cashDue').textContent=money(jobRows.filter(x=>x.status==='delivered'&&x.payment_mode==='cash'&&!x.cash_settled).reduce((s,x)=>s+Number(x.order_total||0),0));
  // IMPORTANT: Do not replace either map container during the 25-second data poll.
  // Rebuilding innerHTML detaches Leaflet's map and leaves a blank blue box.
@@ -255,9 +257,10 @@ async function loadJobs(){
   setTimeout(initPartnerJobMaps,220);
  }
  const done=jobRows.filter(x=>x.status==='delivered');
- $('historyList').innerHTML=done.length?done.map(x=>`<div class="order"><b>${esc(x.order_number)}</b><div>${esc(x.customer_name||'Customer')} • ${money(x.delivery_fee)}</div><small>${new Date(x.updated_at).toLocaleString('bn-IN')}</small><div class="slip-actions"><button onclick="printJobSlip('${x.id}')">স্লিপ প্রিন্ট</button><button class="secondary" onclick="shareJobSlip('${x.id}')">WhatsApp-এ শেয়ার</button></div></div>`).join(''):'এখনও ডেলিভারি সম্পন্ন হয়নি।';
+ $('historyList').innerHTML=done.length?done.map(x=>`<div class="order"><b>${esc(x.order_number)}</b><div>${esc(x.customer_name||'Customer')} • ${money(jobDeliveryFee(x))}</div><small>${new Date(x.updated_at).toLocaleString('bn-IN')}</small><div class="slip-actions"><button onclick="printJobSlip('${x.id}')">স্লিপ প্রিন্ট</button><button class="secondary" onclick="shareJobSlip('${x.id}')">WhatsApp-এ শেয়ার</button></div></div>`).join(''):'এখনও ডেলিভারি সম্পন্ন হয়নি।';
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function jobDeliveryFee(x){const n=Number(x?.delivery_fee);return x?.delivery_fee!==null&&x?.delivery_fee!==undefined&&Number.isFinite(n)&&n>=0?n:25}
 function jobItemsMarkup(x){const items=slipItems(x);if(!items.length)return '<div class="job-items muted">খাবারের তালিকা অর্ডার রেকর্ড থেকে পাওয়া যায়নি। অর্ডারটি Sync করুন অথবা Admin-কে জানান।</div>';return `<div class="job-items"><b>অর্ডারের খাবার</b><ul>${items.map(i=>`<li>${esc(i.title)} × ${i.quantity} — ${money(i.price*i.quantity)}</li>`).join('')}</ul></div>`}
 function jobCard(x,slot='jobs'){
  let actions='';
@@ -277,7 +280,7 @@ function jobCard(x,slot='jobs'){
  <div class="rk-map-wrap"><button type="button" class="rk-map-refresh" title="ম্যাপের অবস্থান পুনরায় সাজান" onclick="refreshPartnerMap('${slot}-${x.id}')">↻</button><div id="rk-map-${slot}-${esc(x.id)}" class="rk-mini-map" data-job-map="${slot}-${esc(x.id)}" data-job-id="${esc(x.id)}"></div></div>
  <small class="rk-map-note">🔵 পার্টনার • 🟠 দোকান • 🔴 কাস্টমার</small><small class="muted" style="display:block;margin-top:8px">${shopGps?'দোকানের GPS পাওয়া গেছে':'দোকানের GPS পাওয়া যায়নি'} • ${gps?'কাস্টমারের GPS পাওয়া গেছে':'কাস্টমারের GPS পাওয়া যায়নি'}</small>
  ${assigned?`<div class="row topspace"><button class="wide" onclick="jobAction('${x.id}','accepted')">অর্ডার গ্রহণ করুন</button></div>`:`<div class="row topspace">${actions}</div>`}
- </div>${jobItemsMarkup(x)}<div class="row between"><b>মোট: ${money(x.order_total)}</b><span class="muted">${esc(x.payment_mode||'')}</span></div><div class="row between"><b>ডেলিভারি চার্জ: ${money(x.delivery_fee)}</b></div></div>`;
+ </div>${jobItemsMarkup(x)}<div class="row between"><b>মোট: ${money(x.order_total)}</b><span class="muted">${esc(x.payment_mode||'')}</span></div><div class="row between"><b>ডেলিভারি চার্জ: ${money(jobDeliveryFee(x))}</b></div></div>`;
 }
 
 // Original RK MAP RK map: OSM street tiles + the same MAP RK village labels.
@@ -316,7 +319,7 @@ function rkUpdateRoute(key,job,force=false){
 function updatePartnerMap(key,job,fit=true){
  const o=rkJobMaps[key];if(!o?.map)return;const map=o.map,c={lat:Number(job.customer_lat),lng:Number(job.customer_lng)},shop={lat:Number(job._store_latitude),lng:Number(job._store_longitude)};
  const address=[job.customer_area||job.village||job.locality||job.city||job.district,job.delivery_address||job.address,job.delivery_landmark||job.landmark].filter(Boolean).join(', ')||'কাস্টমার ঠিকানা';
- if(rkValidPoint(c)){if(o.customerMarker)o.customerMarker.setLatLng([c.lat,c.lng]);else o.customerMarker=L.marker([c.lat,c.lng],{icon:rkPinIcon('red'),zIndexOffset:1000}).addTo(map);o.customerMarker.bindPopup('<b>কাস্টমার</b><br>'+rkEscMap(address)).bindTooltip(address,{permanent:true,direction:'top',className:'rk-customer-label'})}else if(o.customerMarker){map.removeLayer(o.customerMarker);o.customerMarker=null}
+ if(rkValidPoint(c)){if(o.customerMarker)o.customerMarker.setLatLng([c.lat,c.lng]);else o.customerMarker=L.marker([c.lat,c.lng],{icon:rkPinIcon('red'),zIndexOffset:1000}).addTo(map);o.customerMarker.bindPopup('<b>কাস্টমার লোকেশন</b>')}else if(o.customerMarker){map.removeLayer(o.customerMarker);o.customerMarker=null}
  if(rkValidPoint(shop)){if(o.shopMarker)o.shopMarker.setLatLng([shop.lat,shop.lng]);else o.shopMarker=L.marker([shop.lat,shop.lng],{icon:rkPinIcon('orange'),zIndexOffset:800}).addTo(map);o.shopMarker.bindPopup('<b>দোকান: '+rkEscMap(job._store_name||'দোকান')+'</b><br>'+rkEscMap(job._store_address||''))}else if(o.shopMarker){map.removeLayer(o.shopMarker);o.shopMarker=null}
  if(rkValidPoint(rkPartnerGps)){if(o.partnerMarker)o.partnerMarker.setLatLng([rkPartnerGps.lat,rkPartnerGps.lng]);else o.partnerMarker=L.marker([rkPartnerGps.lat,rkPartnerGps.lng],{icon:rkPinIcon('blue'),zIndexOffset:1200}).addTo(map);o.partnerMarker.bindPopup('পার্টনারের লাইভ লোকেশন')}
  rkUpdateRoute(key,job,false);if(fit){const pts=rkMapPoints(job);if(pts.length)map.fitBounds(L.latLngBounds(pts).pad(.22),{maxZoom:15})}
@@ -332,6 +335,7 @@ function initPartnerJobMaps(){
 }
 window.refreshPartnerMap=function(key){const o=rkJobMaps[key],job=(jobRows||[]).find(j=>String(j.id)===String(o?.jobId||''));if(!job){initPartnerJobMaps();return}updatePartnerMap(key,job,true);rkUpdateRoute(key,job,true);o.map.invalidateSize({pan:false})};
 function updatePartnerMapsFromGps(){if(!rkValidPoint(rkPartnerGps))return;Object.entries(rkJobMaps).forEach(([key,o])=>{if(!o.map)return;if(o.partnerMarker)o.partnerMarker.setLatLng([rkPartnerGps.lat,rkPartnerGps.lng]);else o.partnerMarker=L.marker([rkPartnerGps.lat,rkPartnerGps.lng],{icon:rkPinIcon('blue'),zIndexOffset:1200}).addTo(o.map).bindPopup('পার্টনারের লাইভ লোকেশন');const job=(jobRows||[]).find(j=>String(j.id)===String(o.jobId));if(job)rkUpdateRoute(key,job,false)})}
+const RK_SLIP_LOGO_URL=new URL('assets/rk-foodie-slip-logo.png',document.baseURI).href;
 function slipDate(x){return new Date(x.created_at||x.updated_at||Date.now()).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})}
 function normalizeOrderItems(raw){
  if(typeof raw==='string'){try{raw=JSON.parse(raw)}catch(e){return []}}
@@ -346,19 +350,19 @@ function slipDocument(x){
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RK Foodie Slip ${esc(x.order_number)}</title><style>
  *{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111;font-family:Georgia,'Noto Serif Bengali',serif}
  body{padding:8px}.slip{width:100%;max-width:340px;margin:0 auto;border:1px solid #ddd;padding:16px 15px 13px;background:#fff}
- .brand{text-align:center;padding:3px 0 12px;border-bottom:2px dashed #222}.brand h1{font-size:30px;line-height:1;margin:0 0 7px;font-weight:900;letter-spacing:-1px}.brand b{font-size:16px;letter-spacing:2px}
+ .brand{text-align:center;padding:3px 0 12px;border-bottom:2px dashed #222}.brand-logo{display:block;width:190px;max-width:90%;height:auto;max-height:128px;object-fit:contain;margin:0 auto 7px;border-radius:8px}.brand b{font-size:16px;letter-spacing:2px}
  .meta{padding:10px 0;border-bottom:2px dashed #222;font-size:14px;line-height:1.85}.meta div{display:grid;grid-template-columns:96px 1fr;gap:5px}.meta strong{font-weight:800}
  h2{font-size:20px;margin:13px 0 9px;font-weight:900}.items{width:100%;border-collapse:collapse;font-size:13px}.items th,.items td{padding:7px 3px;border-top:1px dashed #777;border-bottom:1px dashed #999;text-align:center}.items th:first-child,.items td:first-child{text-align:left}.items th:last-child,.items td:last-child{text-align:right}.items .item{max-width:130px;overflow-wrap:anywhere}
  .customer{background:#f1f6f2;border-left:5px solid #9bc9a7;padding:11px 12px;margin-top:8px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}.customer-name{display:inline-block;background:#e3f2e6;padding:7px 10px;border-radius:7px;font-size:18px;font-weight:800;margin-bottom:7px}
- .total{font-size:22px;font-weight:900;padding:15px 0 10px;border-bottom:2px dashed #222}.status{font-size:15px;font-weight:800;margin:10px 0}.confirmed{display:inline-block;color:#16803d;background:#e8f7ec;border:1px solid #86c99b;border-radius:6px;padding:3px 9px}
+ .delivery-fee{display:flex;justify-content:space-between;gap:10px;font-size:15px;font-weight:700;padding:12px 0 2px}.total{font-size:22px;font-weight:900;padding:12px 0 10px;border-bottom:2px dashed #222}.status{font-size:15px;font-weight:800;margin:10px 0}.confirmed{display:inline-block;color:#16803d;background:#e8f7ec;border:1px solid #86c99b;border-radius:6px;padding:3px 9px}
  .thanks{text-align:center;font-size:13px;margin:20px 0 2px;line-height:1.5}
  .actions{max-width:340px;margin:12px auto;display:flex;gap:8px}.actions button{flex:1;border:0;border-radius:9px;padding:12px 8px;background:#222;color:#fff;font-weight:800;font-size:14px}
- @page{size:58mm auto;margin:2mm}@media print{html,body{width:54mm;margin:0;padding:0}.slip{width:54mm;max-width:none;margin:0;border:0;padding:2mm 1mm}.brand h1{font-size:23px}.brand b{font-size:12px;letter-spacing:1px}.meta{font-size:11px}.meta div{grid-template-columns:74px 1fr}h2{font-size:16px}.items{font-size:10px}.items th,.items td{padding:5px 1px}.customer{font-size:11px;padding:7px}.customer-name{font-size:14px}.total{font-size:17px}.status{font-size:12px}.thanks{font-size:10px;margin-top:12px}.actions{display:none}}
- </style></head><body><main class="slip"><header class="brand"><h1>RK Foodie</h1><b>DELIVERY ORDER SLIP</b></header>
+ @page{size:58mm auto;margin:2mm}@media print{html,body{width:54mm;margin:0;padding:0}.slip{width:54mm;max-width:none;margin:0;border:0;padding:2mm 1mm}.brand-logo{width:150px;max-height:100px;margin-bottom:5px}.brand b{font-size:12px;letter-spacing:1px}.meta{font-size:11px}.meta div{grid-template-columns:74px 1fr}h2{font-size:16px}.items{font-size:10px}.items th,.items td{padding:5px 1px}.customer{font-size:11px;padding:7px}.customer-name{font-size:14px}.delivery-fee{font-size:11px;padding:7px 0 1px}.total{font-size:17px}.status{font-size:12px}.thanks{font-size:10px;margin-top:12px}.actions{display:none}}
+ </style></head><body><main class="slip"><header class="brand"><img class="brand-logo" src="${RK_SLIP_LOGO_URL}" alt="RK Foodie logo"><b>DELIVERY ORDER SLIP</b></header>
  <section class="meta"><div><strong>Order No:</strong><span>${esc(x.order_number||'—')}</span></div><div><strong>Order Date:</strong><span>${esc(slipDate(x))}</span></div><div><strong>Payment:</strong><span>${esc(x.payment_mode||'—')}</span></div></section>
  <h2>ORDERED ITEMS</h2><table class="items"><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>${rows||'<tr><td colspan="4">Item details unavailable</td></tr>'}</tbody></table>
  <h2>CUSTOMER DETAILS</h2><section class="customer"><span class="customer-name">${esc(x.customer_name||'Customer')}</span><br><b>Phone:</b> ${esc(x.customer_phone||'—')}<br><b>Address:</b> ${esc(x.delivery_address||'—')}</section>
- <div class="total">TOTAL AMOUNT: ${money(x.order_total)}</div><p class="status">Status: <span class="confirmed">CONFIRMED</span></p><p class="thanks">Please deliver the order to the address above. Thank you!</p></main>
+ <div class="delivery-fee"><strong>Delivery Charge:</strong><span>${money(jobDeliveryFee(x))}</span></div><div class="total">TOTAL AMOUNT: ${money(x.order_total)}</div><p class="status">Status: <span class="confirmed">CONFIRMED</span></p><p class="thanks">Thank you for choosing RK Foodie!<br>We hope you enjoy every bite.<br>Have a wonderful day!</p></main>
  <div class="actions"><button onclick="window.print()">Print / Save PDF</button><button onclick="window.close()">Close Slip</button></div>
 
 
@@ -370,17 +374,19 @@ function printJobSlip(id){
  w.document.open();w.document.write(slipDocument(x));w.document.close();
  w.onload=()=>{w.focus();setTimeout(()=>w.print(),350)};
 }
-function buildSlipCanvas(x){
+async function buildSlipCanvas(x){
  const items=slipItems(x),width=384,pad=25,line=29;
+ const logo=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('স্লিপের লোগো লোড হয়নি। GitHub Pages-এর assets ফোল্ডার পরীক্ষা করুন।'));img.src=RK_SLIP_LOGO_URL;});
  const wrap=(ctx,text,max)=>{const words=String(text||'—').split(/\s+/);let out=[],cur='';for(const word of words){const test=cur?cur+' '+word:word;if(ctx.measureText(test).width>max&&cur){out.push(cur);cur=word}else cur=test}if(cur)out.push(cur);return out};
  const ctx0=document.createElement('canvas').getContext('2d');ctx0.font='16px Arial';let addressLines=wrap(ctx0,x.delivery_address||'—',width-pad*2-18);
- let itemLines=items.length||1;let height=650+addressLines.length*24+itemLines*35;
+ let itemLines=items.length||1;let height=870+addressLines.length*24+itemLines*35;
  const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d');let y=28;
  ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);ctx.fillStyle='#111';ctx.textBaseline='top';
  const center=(t,size,bold=true)=>{ctx.font=`${bold?'bold ':''}${size}px Georgia,serif`;ctx.textAlign='center';ctx.fillText(t,width/2,y);y+=size+8};
+ const logoW=270,logoH=logo.height*(logoW/logo.width);ctx.drawImage(logo,(width-logoW)/2,y,logoW,logoH);y+=logoH+10;
  const left=(t,size=16,bold=false,x0=pad)=>{ctx.font=`${bold?'bold ':''}${size}px Arial,sans-serif`;ctx.textAlign='left';ctx.fillText(t,x0,y);};
  const rule=(dash=true)=>{ctx.save();ctx.strokeStyle='#222';ctx.lineWidth=dash?2:1;ctx.setLineDash(dash?[7,5]:[3,3]);ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(width-pad,y);ctx.stroke();ctx.restore();y+=dash?20:13};
- center('RK Foodie',34);center('D E L I V E R Y   O R D E R   S L I P',15);rule();
+ center('D E L I V E R Y   O R D E R   S L I P',15);rule();
  const field=(label,val)=>{left(label,16,true);ctx.font='16px Arial';ctx.textAlign='left';ctx.fillText(String(val||'—'),pad+105,y);y+=31};
  field('Order No:',x.order_number);field('Order Date:',slipDate(x));field('Payment:',x.payment_mode);rule();
  ctx.font='bold 22px Georgia';ctx.textAlign='left';ctx.fillText('ORDERED ITEMS',pad,y);y+=36;rule(false);
@@ -390,15 +396,15 @@ function buildSlipCanvas(x){
  ctx.fillStyle='#f1f6f2';ctx.fillRect(pad,y,width-pad*2,120+addressLines.length*23);ctx.fillStyle='#111';y+=13;
  ctx.font='bold 20px Georgia';ctx.fillStyle='#e3f2e6';const nm=String(x.customer_name||'Customer');const nw=Math.min(ctx.measureText(nm).width+22,width-pad*2-20);ctx.fillRect(pad+10,y-3,nw,35);ctx.fillStyle='#111';ctx.textAlign='left';ctx.fillText(nm,pad+20,y);y+=42;
  left('Phone: '+(x.customer_phone||'—'),16,true);y+=25;left('Address:',16,true);y+=24;addressLines.forEach(t=>{left(t,15,false,pad+8);y+=23});y+=16;
- ctx.font='bold 25px Georgia';ctx.textAlign='left';ctx.fillText('TOTAL AMOUNT: '+money(x.order_total),pad,y);y+=42;rule();
+ ctx.font='bold 17px Arial';ctx.textAlign='left';ctx.fillText('Delivery Charge:',pad,y);ctx.textAlign='right';ctx.fillText(money(jobDeliveryFee(x)),width-pad,y);y+=30;ctx.font='bold 25px Georgia';ctx.textAlign='left';ctx.fillText('TOTAL AMOUNT: '+money(x.order_total),pad,y);y+=42;rule();
  ctx.font='bold 18px Arial';ctx.fillText('Status:',pad,y);ctx.fillStyle='#e8f7ec';ctx.fillRect(pad+82,y-3,150,31);ctx.fillStyle='#16803d';ctx.fillText('CONFIRMED',pad+91,y);y+=52;
- ctx.font='15px Georgia';ctx.textAlign='center';ctx.fillStyle='#111';ctx.fillText('Please deliver the order to the address above.',width/2,y);y+=23;ctx.fillText('Thank you!',width/2,y);y+=28;
+ ctx.font='bold 15px Georgia';ctx.textAlign='center';ctx.fillStyle='#111';ctx.fillText('Thank you for choosing RK Foodie!',width/2,y);y+=23;ctx.font='15px Georgia';ctx.fillText('We hope you enjoy every bite.',width/2,y);y+=23;ctx.fillText('Have a wonderful day!',width/2,y);y+=28;
  const final=document.createElement('canvas');final.width=width;final.height=y+20;final.getContext('2d').drawImage(c,0,0, width,y,0,0,width,y);return final;
 }
 async function shareJobSlip(id){
  const x=jobRows.find(j=>String(j.id)===String(id));if(!x)return alert('অর্ডারের স্লিপ পাওয়া যায়নি।');
  try{
-  const canvas=buildSlipCanvas(x);
+  const canvas=await buildSlipCanvas(x);
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!blob)throw new Error('স্লিপের ছবি তৈরি করা যায়নি।');
   const file=new File([blob],`RK-Foodie-${String(x.order_number||'Slip').replace(/[^a-z0-9-]/gi,'_')}.png`,{type:'image/png'});
@@ -419,7 +425,7 @@ async function loadAdmin(){const [{data:ps},{data:loc},{data:jobs}] = await Prom
 async function loadPartners(){const {data,error}=await sb.from('delivery_partner_profiles').select('*').order('created_at',{ascending:false});if(error){$('partnerList').textContent=error.message;return}$('partnerList').innerHTML=(data||[]).filter(x=>x.role==='partner').map(x=>`<div class="order"><b>${esc(x.full_name)}</b> <span class="pill">${esc(x.status)}</span><p class="muted">${esc(x.phone)} • ${esc(x.email||'')}<br>ID: ${esc(x.partner_code||'')}</p>${x.status!=='approved'?`<button onclick="approvePartner('${x.user_id}')">Approve</button>`:''} <button class="secondary" onclick="setPartnerStatus('${x.user_id}','suspended')">Suspend</button> <button class="secondary" onclick="setPartnerStatus('${x.user_id}','pending')">Pending</button></div>`).join('')||'কোনো পার্টনার নেই'}
 async function approvePartner(id){const {error}=await sb.from('delivery_partner_profiles').update({status:'approved'}).eq('user_id',id);if(error)alert(error.message);loadPartners();loadAdmin()};async function setPartnerStatus(id,status){const {error}=await sb.from('delivery_partner_profiles').update({status}).eq('user_id',id);if(error)alert(error.message);loadPartners();loadAdmin()}
 async function loadPartnerOptions(){const {data,error}=await sb.from('delivery_partner_profiles').select('user_id,full_name,partner_code').eq('role','partner').eq('status','approved');$('asPartner').innerHTML=(data||[]).map(x=>`<option value="${x.user_id}">${esc(x.full_name)} (${esc(x.partner_code||'')})</option>`).join('');if(error)msg('assignMsg',error.message,'error')}
-$('assignForm').onsubmit=async e=>{e.preventDefault();const partner=$('asPartner').value,order=$('asOrder').value.trim();const {data:ord,error:oe}=await sb.from('orders').select('*').eq('order_number',order).maybeSingle();if(oe||!ord)return msg('assignMsg',oe?.message||'Order পাওয়া যায়নি','error');const {error}=await sb.from('delivery_partner_jobs').insert({order_number:order,partner_id:partner,assigned_by:user.id,status:'assigned',customer_name:ord.customer_name||ord.name||'',customer_phone:ord.phone||ord.customer_phone||'',delivery_address:ord.address||ord.delivery_address||ord.customer_address||'',delivery_landmark:ord.landmark||ord.delivery_landmark||ord.customer_landmark||'',customer_lat:ord.customer_lat??null,customer_lng:ord.customer_lng??null,order_total:ord.total||ord.total_amount||0,payment_mode:ord.payment_method||ord.payment_mode||'',items:normalizeOrderItems(ord.items),created_at:ord.created_at||new Date().toISOString(),delivery_fee:25});if(error){msg('assignMsg',error.message,'error');return}const {error:statusError}=await sb.from('orders').update({status:'assigned'}).eq('order_number',order);msg('assignMsg',statusError?'পার্টনার Job তৈরি হয়েছে, কিন্তু Orders status sync হয়নি: '+statusError.message:'অর্ডার Assign হয়েছে এবং Orders status assigned করা হয়েছে',statusError?'error':'success');loadAdmin()};
+$('assignForm').onsubmit=async e=>{e.preventDefault();const partner=$('asPartner').value,order=$('asOrder').value.trim();const {data:ord,error:oe}=await sb.from('orders').select('*').eq('order_number',order).maybeSingle();if(oe||!ord)return msg('assignMsg',oe?.message||'Order পাওয়া যায়নি','error');const {error}=await sb.from('delivery_partner_jobs').insert({order_number:order,partner_id:partner,assigned_by:user.id,status:'assigned',customer_name:ord.customer_name||ord.name||'',customer_phone:ord.phone||ord.customer_phone||'',delivery_address:ord.address||ord.delivery_address||ord.customer_address||'',delivery_landmark:ord.landmark||ord.delivery_landmark||ord.customer_landmark||'',customer_lat:ord.customer_lat??null,customer_lng:ord.customer_lng??null,order_total:ord.total||ord.total_amount||0,payment_mode:ord.payment_method||ord.payment_mode||'',items:normalizeOrderItems(ord.items),created_at:ord.created_at||new Date().toISOString(),delivery_fee:(ord.delivery_fee!==null&&ord.delivery_fee!==undefined&&Number.isFinite(Number(ord.delivery_fee))?Number(ord.delivery_fee):25)});if(error){msg('assignMsg',error.message,'error');return}const {error:statusError}=await sb.from('orders').update({status:'assigned'}).eq('order_number',order);msg('assignMsg',statusError?'পার্টনার Job তৈরি হয়েছে, কিন্তু Orders status sync হয়নি: '+statusError.message:'অর্ডার Assign হয়েছে এবং Orders status assigned করা হয়েছে',statusError?'error':'success');loadAdmin()};
 $('inviteForm').onsubmit=async e=>{e.preventDefault();const code='RK'+crypto.randomUUID().replaceAll('-','').slice(0,10).toUpperCase();const {error}=await sb.from('delivery_partner_invites').insert({email:$('ivEmail').value.trim().toLowerCase(),code,created_by:user.id});if(error)return msg('inviteResult',error.message,'error');$('inviteResult').innerHTML='<div class="notice">Invite Code: <b>'+esc(code)+'</b><br>কোডটি পার্টনারকে ব্যক্তিগতভাবে দিন। একবার ব্যবহারযোগ্য।</div>'};
 </script>
 <div id="rkWrongPinOverlay" aria-live="assertive" aria-label="ভুল PIN">
@@ -633,9 +639,7 @@ function showWrongPinAnimation(){
      if(result.data?.success===false)throw new Error(result.data.message||'অর্ডার স্ট্যাটাস আপডেট হয়নি।');
      break;
     }
-    // পার্টনারের ডেলিভারি চার্জ নির্দিষ্ট ২৫ টাকা
-    const {error:feeError}=await sb.from('delivery_partner_jobs').update({delivery_fee:25}).eq('id',String(id)).eq('partner_id',user.id);
-    if(feeError)console.warn('২৫ টাকা delivery fee update হয়নি:',feeError.message);
+    // Delivery fee comes from orders.delivery_fee (location-based); never overwrite it with a fixed value.
    }else{
     result=await sb.rpc('partner_update_order_status',{p_job_id:String(id),p_status:String(status),p_delivery_pin:null});
     if(result.error)throw result.error;
