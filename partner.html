@@ -158,7 +158,7 @@ async function boot(){try{const {data,error}=await sb.auth.getSession();if(error
 function show(id){['authView','appView','adminView'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
 $('loginForm').onsubmit=async e=>{e.preventDefault();if(!sb)return msg('authMsg','Supabase সংযোগ তৈরি হয়নি। পেজটি রিফ্রেশ করুন।','error');msg('authMsg','লগইন হচ্ছে...');try{const {data,error}=await sb.auth.signInWithPassword({email:$('loginEmail').value.trim(),password:$('loginPass').value});if(error)throw error;if(!data?.user)throw new Error('লগইন সফল হলেও User তথ্য পাওয়া যায়নি।');user=data.user;await enter()}catch(err){console.error('Partner login failed:',err);msg('authMsg','লগইন হয়নি: '+(err.message||'ইমেইল/পাসওয়ার্ড বা Supabase সেটিংস পরীক্ষা করুন'),'error')}};
 $('signupForm').onsubmit=async e=>{e.preventDefault();msg('authMsg','আবেদন জমা হচ্ছে...');const email=$('suEmail').value.trim().toLowerCase(),code=$('suCode').value.trim();pendingAvatarFile=$('suAvatar').files?.[0]||null;const {data,error}=await sb.auth.signUp({email,password:$('suPass').value,options:{data:{full_name:$('suName').value.trim(),phone:$('suPhone').value.trim(),address:$('suAddress').value.trim(),invite_code:code}}});if(error)return msg('authMsg',error.message,'error');if(data.session){user=data.user;await enter()}else msg('authMsg','ইমেইল ভেরিফিকেশন করুন। এরপর লগইন করুন। আবেদন Pending থাকবে।','success')};
-async function enter(){show('appView');const {data,error}=await sb.from('delivery_partner_profiles').select('*').eq('user_id',user.id).maybeSingle();if(error){show('authView');msg('authMsg','লগইন হয়েছে, কিন্তু Partner Profile লোড হয়নি: '+error.message,'error');return}profile=data;if(!profile){msg('partnerStatus','প্রোফাইল পাওয়া যায়নি। অ্যাডমিনের সঙ্গে যোগাযোগ করুন','error');return}if(profile.role==='admin'){show('adminView');await loadAdmin();return}show('appView');$('hello').textContent='হ্যালো, '+(profile.full_name||'পার্টনার');$('partnerStatus').textContent='ID: '+(profile.partner_code||'—')+' • '+profile.status;$('pendingBox').classList.toggle('hidden',profile.status==='approved');$('partnerApp').classList.toggle('hidden',profile.status!=='approved');if(profile.status==='approved'){fillProfile();$('drawerName').textContent=profile.full_name||'পার্টনার';setAvatar(profile.avatar_url||'');if(pendingAvatarFile){try{const avatarUrl=await uploadAvatar(pendingAvatarFile);const {error:avErr}=await sb.from('delivery_partner_profiles').update({avatar_url:avatarUrl}).eq('user_id',user.id);if(!avErr){profile.avatar_url=avatarUrl;setAvatar(avatarUrl)}}catch(avErr){console.warn('Avatar upload:',avErr.message)}pendingAvatarFile=null}await loadJobs();if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=setInterval(()=>{if(user&&profile?.status==='approved')loadJobs()},25000);if(jobsRealtimeChannel)sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=sb.channel('partner-jobs-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'delivery_partner_jobs',filter:'partner_id=eq.'+user.id},()=>{if(user&&profile?.status==='approved')loadJobs()}).subscribe()}}
+async function enter(){show('appView');const {data,error}=await sb.from('delivery_partner_profiles').select('*').eq('user_id',user.id).maybeSingle();if(error){show('authView');msg('authMsg','লগইন হয়েছে, কিন্তু Partner Profile লোড হয়নি: '+error.message,'error');return}profile=data;if(!profile){msg('partnerStatus','প্রোফাইল পাওয়া যায়নি। অ্যাডমিনের সঙ্গে যোগাযোগ করুন','error');return}if(profile.role==='admin'){show('adminView');await loadAdmin();return}show('appView');$('hello').textContent='হ্যালো, '+(profile.full_name||'পার্টনার');$('partnerStatus').textContent='ID: '+(profile.partner_code||'—')+' • '+profile.status;$('pendingBox').classList.toggle('hidden',profile.status==='approved');$('partnerApp').classList.toggle('hidden',profile.status!=='approved');if(profile.status==='approved'){online=profile.is_online===true;syncOnlineButton();fillProfile();$('drawerName').textContent=profile.full_name||'পার্টনার';if(online)startPartnerGpsTracking();registerDeliveryPartnerFcmToken();setAvatar(profile.avatar_url||'');if(pendingAvatarFile){try{const avatarUrl=await uploadAvatar(pendingAvatarFile);const {error:avErr}=await sb.from('delivery_partner_profiles').update({avatar_url:avatarUrl}).eq('user_id',user.id);if(!avErr){profile.avatar_url=avatarUrl;setAvatar(avatarUrl)}}catch(avErr){console.warn('Avatar upload:',avErr.message)}pendingAvatarFile=null}await loadJobs();if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=setInterval(()=>{if(user&&profile?.status==='approved')loadJobs()},25000);if(jobsRealtimeChannel)sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=sb.channel('partner-jobs-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'delivery_partner_jobs',filter:'partner_id=eq.'+user.id},()=>{if(user&&profile?.status==='approved')loadJobs()}).subscribe()}}
 async function logout(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=null;if(jobsRealtimeChannel){await sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=null}knownOrderIds.clear();ordersInitialized=false;await sb.auth.signOut();show('authView')}
 function showPane(p){['home','jobs','history','profile','help','ringtone'].forEach(x=>$(x+'Pane').classList.toggle('hidden',x!==p));document.querySelectorAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.pane===p));if(p==='ringtone')loadRingtoneSettings();setTimeout(()=>{document.querySelectorAll('#'+p+'Pane [data-job-map]').forEach(el=>{const o=rkJobMaps[el.dataset.jobMap];if(o?.map)o.map.invalidateSize({pan:false})})},180)}
 function toggleDrawer(open){$('partnerDrawer').classList.toggle('open',!!open);$('drawerBackdrop').classList.toggle('hidden',!open)}
@@ -167,7 +167,75 @@ async function uploadAvatar(file){if(!file)return null;if(!file.type.startsWith(
 async function setAvatar(path){let url='';if(path){const {data,error}=await sb.storage.from('delivery-partner-avatars').createSignedUrl(path,3600);if(!error)url=data.signedUrl}['profileAvatar','drawerAvatar','headerAvatar'].forEach(id=>{const el=$(id);if(!el)return;if(url){el.src=url;el.classList.remove('hidden')}else{el.removeAttribute('src');el.classList.add('hidden')}})}
 function fillProfile(){$('prName').value=profile.full_name||'';setAvatar(profile.avatar_url||'');$('drawerName').textContent=profile.full_name||'পার্টনার';$('prPhone').value=profile.phone||'';$('prAddress').value=profile.address||'';$('prMeta').textContent='Partner ID: '+profile.partner_code+' • '+profile.status}
 $('profileForm').onsubmit=async e=>{e.preventDefault();let avatarUrl=profile.avatar_url||null;try{if($('prAvatar').files?.[0])avatarUrl=await uploadAvatar($('prAvatar').files[0])}catch(upErr){return msg('prMeta','ছবি আপলোড হয়নি: '+upErr.message,'error')}const updates={full_name:$('prName').value.trim(),phone:$('prPhone').value.trim(),address:$('prAddress').value.trim()};if(avatarUrl)updates.avatar_url=avatarUrl;const {error}=await sb.from('delivery_partner_profiles').update(updates).eq('user_id',user.id);if(!error){profile={...profile,...updates};$('drawerName').textContent=profile.full_name;setAvatar(profile.avatar_url||'')}msg('prMeta',error?error.message:'প্রোফাইল আপডেট হয়েছে',error?'error':'success')};
-async function toggleOnline(){if(!online){if(!navigator.geolocation)return msg('gpsHint','এই ডিভাইসে GPS নেই।','error');msg('gpsHint','GPS অনুমতি চাইছে...');watchId=navigator.geolocation.watchPosition(async pos=>{const {latitude,longitude,accuracy}=pos.coords;rkPartnerGps={lat:latitude,lng:longitude,accuracy};updatePartnerMapsFromGps();const {error}=await sb.from('delivery_partner_locations').upsert({partner_id:user.id,lat:latitude,lng:longitude,accuracy,online:true,updated_at:new Date().toISOString()},{onConflict:'partner_id'});if(!error){for(const j of (jobRows||[]).filter(x=>x.status==='picked_up')){try{const {data:o}=await sb.from('orders').select('tracking_token').eq('order_number',j.order_number).maybeSingle();if(o?.tracking_token){const {error:te}=await sb.rpc('update_my_delivery_tracking',{p_order_number:j.order_number,p_tracking_token:o.tracking_token,p_lat:latitude,p_lng:longitude,p_accuracy:accuracy});if(te)console.warn('Tracking sync failed',j.order_number,te.message)}}catch(e){console.warn('Tracking sync failed',j.order_number,e.message)}}}if(error){online=false;if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;$('onlineBtn').textContent='Online করুন';$('onlineBtn').classList.remove('danger');msg('gpsHint','Online করা যায়নি: '+error.message,'error');return}online=true;$('onlineBtn').textContent='Offline করুন';$('onlineBtn').classList.add('danger');msg('gpsHint','আপনি Online • GPS আপডেট হয়েছে','success')},err=>{online=false;if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;$('onlineBtn').textContent='Online করুন';$('onlineBtn').classList.remove('danger');msg('gpsHint','GPS সমস্যা: '+err.message,'error')},{enableHighAccuracy:true,maximumAge:5000,timeout:20000})}else{const {error}=await sb.from('delivery_partner_locations').update({online:false,updated_at:new Date().toISOString()}).eq('partner_id',user.id);if(error){msg('gpsHint','Offline করা যায়নি: '+error.message,'error');return}online=false;if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;$('onlineBtn').textContent='Online করুন';$('onlineBtn').classList.remove('danger');msg('gpsHint','আপনি Offline','muted')}}
+function syncOnlineButton(){
+ const b=$('onlineBtn');
+ if(!b)return;
+ b.textContent=online?'Offline করুন':'Online করুন';
+ b.classList.toggle('danger',online);
+ $('gpsHint').textContent=online?'আপনি Online • অ্যাপ বন্ধ থাকলেও Online স্ট্যাটাস থাকবে।':'GPS চালু করতে Online চাপুন।';
+}
+
+async function registerDeliveryPartnerFcmToken(){
+ try{
+  if(window.AndroidFCM&&typeof window.AndroidFCM.getToken==='function')window.AndroidFCM.getToken();
+ }catch(e){console.warn('FCM token request failed:',e)}
+}
+
+window.onNativeFcmToken=async function(token){
+ try{
+  if(!token||!sb)return;
+  const {data,error}=await sb.auth.getSession();
+  if(error||!data?.session?.access_token)return;
+  const response=await fetch(SUPABASE_URL+'/functions/v1/register-delivery-partner-device',{
+   method:'POST',
+   headers:{'Authorization':'Bearer '+data.session.access_token,'apikey':SUPABASE_ANON_KEY,'Content-Type':'application/json'},
+   body:JSON.stringify({fcm_token:token,platform:'android'})
+  });
+  if(!response.ok){const result=await response.json().catch(()=>({}));console.warn('FCM token registration failed:',result.error||response.status)}
+ }catch(e){console.warn('FCM token registration error:',e)}
+};
+
+function startPartnerGpsTracking(){
+ if(!navigator.geolocation){msg('gpsHint','এই ডিভাইসে GPS নেই। আপনার Online স্ট্যাটাস সংরক্ষিত আছে।','error');return}
+ if(watchId!==null)navigator.geolocation.clearWatch(watchId);
+ watchId=navigator.geolocation.watchPosition(async pos=>{
+  const {latitude,longitude,accuracy}=pos.coords;
+  const now=new Date().toISOString();
+  const {error:locationError}=await sb.from('delivery_partner_locations').upsert({partner_id:user.id,lat:latitude,lng:longitude,accuracy,online:true,updated_at:now},{onConflict:'partner_id'});
+  if(locationError){console.warn('Partner location update failed:',locationError.message);msg('gpsHint','GPS লোকেশন আপডেট হয়নি, তবে Online স্ট্যাটাস সংরক্ষিত আছে।','error');return}
+  const {error:profileError}=await sb.from('delivery_partner_profiles').update({is_online:true}).eq('user_id',user.id);
+  if(profileError){console.error('Partner online status update failed:',profileError.message);msg('gpsHint','Online স্ট্যাটাস সেভ হয়নি: '+profileError.message,'error');return}
+  online=true;syncOnlineButton();
+  msg('gpsHint','আপনি Online • GPS আপডেট হয়েছে','success');
+  for(const j of (jobRows||[]).filter(x=>x.status==='picked_up')){
+   try{
+    const {data:o}=await sb.from('orders').select('tracking_token').eq('order_number',j.order_number).maybeSingle();
+    if(o?.tracking_token){const {error:te}=await sb.rpc('update_my_delivery_tracking',{p_order_number:j.order_number,p_tracking_token:o.tracking_token,p_lat:latitude,p_lng:longitude,p_accuracy:accuracy});if(te)console.warn('Tracking sync failed',j.order_number,te.message)}
+   }catch(e){console.warn('Tracking sync failed',j.order_number,e.message)}
+  }
+ },err=>{
+  console.warn('Partner GPS watch error:',err.message);
+  msg('gpsHint','GPS পাওয়া যাচ্ছে না। আপনার Online স্ট্যাটাস বন্ধ করা হয়নি।','error');
+ },{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+
+async function toggleOnline(){
+ if(!online){
+  if(!navigator.geolocation)return msg('gpsHint','এই ডিভাইসে GPS নেই।','error');
+  msg('gpsHint','GPS অনুমতি চাইছে...');
+  startPartnerGpsTracking();
+  return;
+ }
+ const {error}=await sb.from('delivery_partner_profiles').update({is_online:false}).eq('user_id',user.id);
+ if(error){msg('gpsHint','Offline করা যায়নি: '+error.message,'error');return}
+ const {error:locationError}=await sb.from('delivery_partner_locations').update({online:false,updated_at:new Date().toISOString()}).eq('partner_id',user.id);
+ if(locationError)console.warn('Location offline sync warning:',locationError.message);
+ online=false;
+ if(watchId!==null)navigator.geolocation.clearWatch(watchId);
+ watchId=null;
+ syncOnlineButton();
+ msg('gpsHint','আপনি Offline','muted');
+}
 let knownOrderIds=new Set(),ordersInitialized=false,ringtoneAudio=null,audioUnlocked=false,orderAudioContext=null;
 
 const RK_RINGTONE_AUDIO={alarm:'alarm.mp3',ring2:'ringtone2.mp3',ring3:'ring3.mp3'};
