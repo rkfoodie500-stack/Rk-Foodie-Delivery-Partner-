@@ -158,7 +158,7 @@ async function boot(){try{const {data,error}=await sb.auth.getSession();if(error
 function show(id){['authView','appView','adminView'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
 $('loginForm').onsubmit=async e=>{e.preventDefault();if(!sb)return msg('authMsg','Supabase সংযোগ তৈরি হয়নি। পেজটি রিফ্রেশ করুন।','error');msg('authMsg','লগইন হচ্ছে...');try{const {data,error}=await sb.auth.signInWithPassword({email:$('loginEmail').value.trim(),password:$('loginPass').value});if(error)throw error;if(!data?.user)throw new Error('লগইন সফল হলেও User তথ্য পাওয়া যায়নি।');user=data.user;await enter()}catch(err){console.error('Partner login failed:',err);msg('authMsg','লগইন হয়নি: '+(err.message||'ইমেইল/পাসওয়ার্ড বা Supabase সেটিংস পরীক্ষা করুন'),'error')}};
 $('signupForm').onsubmit=async e=>{e.preventDefault();msg('authMsg','আবেদন জমা হচ্ছে...');const email=$('suEmail').value.trim().toLowerCase(),code=$('suCode').value.trim();pendingAvatarFile=$('suAvatar').files?.[0]||null;const {data,error}=await sb.auth.signUp({email,password:$('suPass').value,options:{data:{full_name:$('suName').value.trim(),phone:$('suPhone').value.trim(),address:$('suAddress').value.trim(),invite_code:code}}});if(error)return msg('authMsg',error.message,'error');if(data.session){user=data.user;await enter()}else msg('authMsg','ইমেইল ভেরিফিকেশন করুন। এরপর লগইন করুন। আবেদন Pending থাকবে।','success')};
-async function enter(){show('appView');const {data,error}=await sb.from('delivery_partner_profiles').select('*').eq('user_id',user.id).maybeSingle();if(error){show('authView');msg('authMsg','লগইন হয়েছে, কিন্তু Partner Profile লোড হয়নি: '+error.message,'error');return}profile=data;if(!profile){msg('partnerStatus','প্রোফাইল পাওয়া যায়নি। অ্যাডমিনের সঙ্গে যোগাযোগ করুন','error');return}if(profile.role==='admin'){show('adminView');await loadAdmin();return}show('appView');$('hello').textContent='হ্যালো, '+(profile.full_name||'পার্টনার');$('partnerStatus').textContent='ID: '+(profile.partner_code||'—')+' • '+profile.status;$('pendingBox').classList.toggle('hidden',profile.status==='approved');$('partnerApp').classList.toggle('hidden',profile.status!=='approved');if(profile.status==='approved'){online=profile.is_online===true;syncOnlineButton();fillProfile();$('drawerName').textContent=profile.full_name||'পার্টনার';if(online)startPartnerGpsTracking();registerDeliveryPartnerFcmToken();setAvatar(profile.avatar_url||'');if(pendingAvatarFile){try{const avatarUrl=await uploadAvatar(pendingAvatarFile);const {error:avErr}=await sb.from('delivery_partner_profiles').update({avatar_url:avatarUrl}).eq('user_id',user.id);if(!avErr){profile.avatar_url=avatarUrl;setAvatar(avatarUrl)}}catch(avErr){console.warn('Avatar upload:',avErr.message)}pendingAvatarFile=null}await loadJobs();if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=setInterval(()=>{if(user&&profile?.status==='approved')loadJobs()},60000);if(jobsRealtimeChannel)sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=sb.channel('partner-jobs-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'delivery_partner_jobs',filter:'partner_id=eq.'+user.id},()=>{if(user&&profile?.status==='approved')loadJobs()}).subscribe()}}
+async function enter(){show('appView');const {data,error}=await sb.from('delivery_partner_profiles').select('*').eq('user_id',user.id).maybeSingle();if(error){show('authView');msg('authMsg','লগইন হয়েছে, কিন্তু Partner Profile লোড হয়নি: '+error.message,'error');return}profile=data;if(!profile){msg('partnerStatus','প্রোফাইল পাওয়া যায়নি। অ্যাডমিনের সঙ্গে যোগাযোগ করুন','error');return}if(profile.role==='admin'){show('adminView');await loadAdmin();return}show('appView');$('hello').textContent='হ্যালো, '+(profile.full_name||'পার্টনার');$('partnerStatus').textContent='ID: '+(profile.partner_code||'—')+' • '+profile.status;$('pendingBox').classList.toggle('hidden',profile.status==='approved');$('partnerApp').classList.toggle('hidden',profile.status!=='approved');if(profile.status==='approved'){online=profile.is_online===true;syncOnlineButton();fillProfile();$('drawerName').textContent=profile.full_name||'পার্টনার';if(online)startPartnerGpsTracking();registerDeliveryPartnerFcmToken();setAvatar(profile.avatar_url||'');if(pendingAvatarFile){try{const avatarUrl=await uploadAvatar(pendingAvatarFile);const {error:avErr}=await sb.from('delivery_partner_profiles').update({avatar_url:avatarUrl}).eq('user_id',user.id);if(!avErr){profile.avatar_url=avatarUrl;setAvatar(avatarUrl)}}catch(avErr){console.warn('Avatar upload:',avErr.message)}pendingAvatarFile=null}await loadJobs();if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=setInterval(()=>{if(user&&profile?.status==='approved')loadJobs()},120000);if(jobsRealtimeChannel)sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=sb.channel('partner-jobs-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'delivery_partner_jobs',filter:'partner_id=eq.'+user.id},()=>{if(user&&profile?.status==='approved')loadJobs()}).subscribe()}}
 async function logout(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;if(jobsPollTimer)clearInterval(jobsPollTimer);jobsPollTimer=null;if(jobsRealtimeChannel){await sb.removeChannel(jobsRealtimeChannel);jobsRealtimeChannel=null}knownOrderIds.clear();ordersInitialized=false;await sb.auth.signOut();show('authView')}
 function showPane(p){['home','jobs','history','profile','help','ringtone'].forEach(x=>$(x+'Pane').classList.toggle('hidden',x!==p));document.querySelectorAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.pane===p));if(p==='ringtone')loadRingtoneSettings();setTimeout(()=>{document.querySelectorAll('#'+p+'Pane [data-job-map]').forEach(el=>{const o=rkJobMaps[el.dataset.jobMap];if(o?.map)o.map.invalidateSize({pan:false})})},180)}
 function toggleDrawer(open){$('partnerDrawer').classList.toggle('open',!!open);$('drawerBackdrop').classList.toggle('hidden',!open)}
@@ -271,48 +271,49 @@ function showOrderToast(job){
  box.classList.remove('hidden');
 }
 function dismissOrderToast(){$('rkOrderToast')?.classList.add('hidden')}
+const rkOrderDetailsCache=new Map();
 async function syncMissingJobItems(rows){
- // দোকানের GPS orders টেবিল থেকেই নেওয়া হচ্ছে; delivery_partner_jobs-এ নতুন column লাগবে না।
- for(const job of (rows||[]).filter(j=>j.order_number&&(!['delivered','cancelled'].includes(j.status)||!slipItems(j).length||Number(j.delivery_fee)===25||j.delivery_fee==null))){
+ // Read source-order details only when a job is missing slip fields or its fee needs confirmation.
+ // Cache them for this session and never PATCH delivery_partner_jobs from the partner client.
+ const candidates=(rows||[]).filter(j=>j.order_number&&!rkOrderDetailsCache.has(String(j.order_number))&&(
+  !slipItems(j).length||!j.created_at||!j.customer_name||!j.customer_phone||!j.delivery_address||
+  !j.delivery_landmark||(j.customer_lat==null)||(j.customer_lng==null)||!j.payment_mode||
+  !Number(j.order_total)||j.delivery_fee==null||Number(j.delivery_fee)===25
+ ));
+ if(candidates.length){
+  const numbers=[...new Set(candidates.map(j=>String(j.order_number)))];
   try{
-   const {data:order,error}=await sb.from('orders').select('*').eq('order_number',job.order_number).maybeSingle();
-   if(error||!order)continue;
-   const items=normalizeOrderItems(order.items);
-   const orderAddress=order.address||order.delivery_address||order.customer_address||'';
-   const orderLandmark=order.landmark||order.delivery_landmark||order.customer_landmark||'';
-   const patch={};
-   if(!slipItems(job).length&&items.length)patch.items=items;
-   if(!job.created_at&&order.created_at)patch.created_at=order.created_at;
-   if(!job.customer_name&&(order.customer_name||order.name))patch.customer_name=order.customer_name||order.name;
-   if(!job.customer_phone&&(order.phone||order.customer_phone))patch.customer_phone=order.phone||order.customer_phone;
-   if(!job.delivery_address&&orderAddress)patch.delivery_address=orderAddress;
-   if(!job.delivery_landmark&&orderLandmark)patch.delivery_landmark=orderLandmark;
-   if(job.customer_lat==null&&order.customer_lat!=null)patch.customer_lat=order.customer_lat;
-   if(job.customer_lng==null&&order.customer_lng!=null)patch.customer_lng=order.customer_lng;
-   if(!job.payment_mode&&(order.payment_method||order.payment_mode))patch.payment_mode=order.payment_method||order.payment_mode;
-   if(!Number(job.order_total)&&(order.total||order.total_amount))patch.order_total=order.total||order.total_amount;
-   // The customer's Main App has already calculated the final delivery fee,
-   // including any discount. orders.delivery_fee is the single source of truth.
-   // Never recalculate it from distance here.
-   const rawOrderFee=order.delivery_fee;
-   let resolvedFee=null;
-   if(rawOrderFee!==null&&rawOrderFee!==undefined&&rawOrderFee!==''&&Number.isFinite(Number(rawOrderFee))&&Number(rawOrderFee)>=0){
-    resolvedFee=Number(rawOrderFee);
-   }
-   if(resolvedFee!==null){
-    job._delivery_fee=resolvedFee; // UI/slip use this even if the job-row update is blocked by RLS.
-    if(Number(job.delivery_fee)!==resolvedFee)patch.delivery_fee=resolvedFee;
-   }
-   if(Object.keys(patch).length){
-    const {error:updateError}=await sb.from('delivery_partner_jobs').update(patch).eq('id',job.id).eq('partner_id',user.id);
-    if(!updateError)Object.assign(job,patch);
-   }
-   // UI-only fields: shop GPS/name/address remain sourced from orders.
-   job._store_latitude=order.store_latitude??order.shop_latitude??order.restaurant_latitude??null;
-   job._store_longitude=order.store_longitude??order.shop_longitude??order.restaurant_longitude??null;
-   job._store_name=order.store_name||order.shop_name||order.restaurant_name||'দোকান';
-   job._store_address=order.store_address||order.shop_address||order.restaurant_address||'';
-  }catch(err){console.warn('Order/shop location sync failed:',job.order_number,err)}
+   const {data,error}=await sb.from('orders').select('*').in('order_number',numbers);
+   if(error)throw error;
+   const byNumber=new Map((data||[]).map(o=>[String(o.order_number),o]));
+   for(const number of numbers)rkOrderDetailsCache.set(number,byNumber.get(number)||null);
+  }catch(error){console.warn('Source order details lookup failed:',error.message)}
+ }
+ for(const job of (rows||[])){
+  if(!job.order_number)continue;
+  const order=rkOrderDetailsCache.get(String(job.order_number));
+  if(!order)continue;
+  const items=normalizeOrderItems(order.items);
+  const orderAddress=order.address||order.delivery_address||order.customer_address||'';
+  const orderLandmark=order.landmark||order.delivery_landmark||order.customer_landmark||'';
+  if(!slipItems(job).length&&items.length)job.items=items;
+  if(!job.created_at&&order.created_at)job.created_at=order.created_at;
+  if(!job.customer_name)job.customer_name=order.customer_name||order.name||'';
+  if(!job.customer_phone)job.customer_phone=order.phone||order.customer_phone||'';
+  if(!job.delivery_address)job.delivery_address=orderAddress;
+  if(!job.delivery_landmark)job.delivery_landmark=orderLandmark;
+  if(job.customer_lat==null&&order.customer_lat!=null)job.customer_lat=order.customer_lat;
+  if(job.customer_lng==null&&order.customer_lng!=null)job.customer_lng=order.customer_lng;
+  if(!job.payment_mode)job.payment_mode=order.payment_method||order.payment_mode||'';
+  if(!Number(job.order_total))job.order_total=Number(order.total??order.total_amount??0);
+  const rawOrderFee=order.delivery_fee;
+  if(rawOrderFee!==null&&rawOrderFee!==undefined&&rawOrderFee!==''&&Number.isFinite(Number(rawOrderFee))&&Number(rawOrderFee)>=0){
+   job._delivery_fee=Number(rawOrderFee);
+  }
+  job._store_latitude=order.store_latitude??order.shop_latitude??order.restaurant_latitude??null;
+  job._store_longitude=order.store_longitude??order.shop_longitude??order.restaurant_longitude??null;
+  job._store_name=order.store_name||order.shop_name||order.restaurant_name||'দোকান';
+  job._store_address=order.store_address||order.shop_address||order.restaurant_address||'';
  }
  return rows;
 }
